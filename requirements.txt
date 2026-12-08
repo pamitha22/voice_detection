@@ -6,3 +6,4 @@ matplotlib
 soundfile
 torch
 scikit-learn
+transformers

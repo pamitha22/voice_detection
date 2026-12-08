@@ -1,10 +1,5 @@
 """
 app.py - the front end (Streamlit). Run with:  streamlit run app.py
-
-What the user sees:
-  1. Upload a voice clip
-  2. Listen to it, see its waveform and spectrogram
-  3. See the verdict: REAL or AI-GENERATED, with a confidence bar
 """
 import os
 import tempfile
@@ -16,19 +11,18 @@ import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
 
-matplotlib.use("Agg")                      # draw plots without opening a window
+matplotlib.use("Agg")
 
-from detector import predict               # our (future) AI model
+from detector import predict
 
-TARGET_SR = 16000                          # every clip is converted to 16,000 samples/second
-MAX_SECONDS = 30                           # only analyse the first 30 s (keeps the app fast)
+TARGET_SR = 16000
+MAX_SECONDS = 20
+UNSURE_BELOW = 0.60                         # below this confidence we say "uncertain"
 
 st.set_page_config(page_title="Voice Check", page_icon="🎙️", layout="centered")
 
 
-# ---------------------------------------------------------------- helpers
 def load_audio(uploaded_file):
-    """Save the upload to a temp file, then load it as mono 16 kHz numbers."""
     suffix = os.path.splitext(uploaded_file.name)[1]
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(uploaded_file.getvalue())
@@ -36,7 +30,7 @@ def load_audio(uploaded_file):
     try:
         samples, sr = librosa.load(path, sr=TARGET_SR, mono=True, duration=MAX_SECONDS)
     finally:
-        os.remove(path)                    # always clean up the temp file
+        os.remove(path)
     return samples, sr
 
 
@@ -50,9 +44,8 @@ def plot_waveform(samples, sr):
 
 
 def plot_spectrogram(samples, sr):
-    """Mel spectrogram = a 'picture of sound': time across, pitch up, brightness = energy."""
     mel = librosa.feature.melspectrogram(y=samples, sr=sr, n_mels=64)
-    mel_db = librosa.power_to_db(mel, ref=np.max)          # convert to decibels (how humans hear)
+    mel_db = librosa.power_to_db(mel, ref=np.max)
     fig, ax = plt.subplots(figsize=(8, 3))
     img = librosa.display.specshow(mel_db, sr=sr, x_axis="time", y_axis="mel", ax=ax, cmap="magma")
     fig.colorbar(img, ax=ax, format="%+2.0f dB")
@@ -61,24 +54,33 @@ def plot_spectrogram(samples, sr):
 
 
 def show_verdict(label, confidence):
-    if label == "AI":
-        st.error(f"### AI-GENERATED voice\nConfidence: {confidence:.0%}")
+    if confidence < UNSURE_BELOW:
+        st.warning(f"### Uncertain\nThe model leans **{label}** but is only {confidence:.0%} sure. "
+                   "Try a longer or cleaner clip.")
+    elif label == "AI":
+        st.error(f"### Likely AI-GENERATED\nConfidence: {confidence:.0%}")
     else:
-        st.success(f"### REAL voice\nConfidence: {confidence:.0%}")
+        st.success(f"### Likely a REAL voice\nConfidence: {confidence:.0%}")
     st.progress(float(confidence))
 
 
-# ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.header("How it works")
     st.markdown(
         "1. Upload a voice clip\n"
-        "2. The app cleans it and makes a spectrogram\n"
-        "3. The model decides: **REAL** or **AI**\n"
+        "2. The audio is cleaned and cut into 5-second pieces\n"
+        "3. A pre-trained wav2vec2 model scores each piece\n"
+        "4. You see the average result\n"
+    )
+    st.header("Please note")
+    st.markdown(
+        "- Results are **estimates, not proof**. No detector is 100% accurate.\n"
+        "- Use clips of **5 seconds or more** with one speaker.\n"
+        "- Noise, phone-call quality and new AI tools can reduce accuracy.\n"
+        "- Your audio is only analysed in memory and is not saved by this app."
     )
     demo = st.checkbox("Show sample result (demo values, not real)")
 
-# ---------------------------------------------------------------- main page
 st.title("Is this voice real or AI?")
 st.caption("Upload a short voice clip (WAV, MP3, FLAC or OGG).")
 
@@ -86,7 +88,7 @@ uploaded = st.file_uploader("Voice clip", type=["wav", "mp3", "flac", "ogg"], la
 
 if uploaded is None:
     st.info("Upload a clip to start.")
-    st.stop()                              # stop here until a file is chosen
+    st.stop()
 
 try:
     samples, sr = load_audio(uploaded)
@@ -94,8 +96,11 @@ except Exception:
     st.error("This file could not be read. Try a WAV or MP3 file.")
     st.stop()
 
-if len(samples) < sr:                      # shorter than 1 second
-    st.warning("The clip is very short. Use at least a few seconds for a reliable result.")
+if len(samples) < sr:
+    st.error("The clip is shorter than 1 second. Upload a longer one.")
+    st.stop()
+if len(samples) < 3 * sr:
+    st.warning("The clip is very short. Results are less reliable under about 5 seconds.")
 
 st.audio(uploaded)
 st.write(f"Length analysed: **{len(samples) / sr:.1f} s**")
@@ -111,10 +116,12 @@ if demo:
     show_verdict("AI", 0.87)
     st.caption("Demo values only. This is not a real prediction.")
 else:
-    with st.spinner("Analysing..."):
-        result = predict(samples, sr)
-    if result is None:
-        st.info("The detection model is not connected yet. "
-                "The waveform and spectrogram above are real; the verdict will appear here once the model is trained.")
-    else:
-        show_verdict(*result)
+    try:
+        with st.spinner("Analysing... (the first run downloads the model, which can take a few minutes)"):
+            label, confidence = predict(samples, sr)
+        show_verdict(label, confidence)
+    except Exception as err:
+        st.error("The detection model could not run.")
+        st.caption(f"Technical detail: {err.__class__.__name__}: {err}")
+        st.info("Common causes: no internet on the first run (the model must download), "
+                "the `transformers` library is not installed, or the computer ran out of memory.")

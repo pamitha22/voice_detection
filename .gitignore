@@ -2,3 +2,5 @@ venv/
 __pycache__/
 data/real/*
 data/fake/*
+test_clips/real/*
+test_clips/fake/*

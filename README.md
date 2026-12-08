@@ -1,29 +1,23 @@
-# Voice Check - detect REAL vs AI voice
+# Voice Check - REAL vs AI voice detector
 
-## Files
-- app.py            front end (Streamlit)
-- detector.py       loads the trained model and predicts (used by app.py)
-- train.py          trains the model
-- cnn_model.py      the CNN
-- dataset.py        finds files, splits train/val/test, builds PyTorch data
-- features.py       audio -> log-mel spectrogram
-- evaluate.py       accuracy, F1, ROC-AUC, EER
-- make_demo_data.py synthetic clips ONLY to test that the code runs
-- config.py         all settings
+Front end (app.py) + pre-trained wav2vec2 detector (detector.py).
 
-## Setup (Windows, VS Code terminal)
+## Setup (Windows)
     python -m venv venv
     venv\Scripts\activate
     pip install -r requirements.txt
 
-## Real use
-1. Put REAL voice clips in  data/real/
-   Put AI-generated clips in data/fake/   (e.g. from Fake-or-Real, WaveFake, ASVspoof)
-2. python train.py
-3. streamlit run app.py
-
-## Quick code test (not a real detector)
-    python make_demo_data.py
-    python train.py
+## Run
     streamlit run app.py
-Delete the demo_*.wav files and saved_model/voice_model.pt before training on real data.
+The first analysis downloads the model (~380 MB). Needs internet once.
+
+## Measure real accuracy
+Put real voices in test_clips/real and AI voices in test_clips/fake, then:
+    python test_clips.py
+
+## Use a different model
+    set VOICE_MODEL=abhishtagatya/wav2vec2-base-960h-itw-deepfake
+    streamlit run app.py
+
+## Train your own small CNN (optional, separate path)
+train.py, cnn_model.py, dataset.py, features.py, evaluate.py, make_demo_data.py
